@@ -106,6 +106,8 @@
                 loading: 'bi-hourglass-split'
             },
             lazyLoad: true,
+            // 라벨 클릭은 펼치기만 하고, 선택은 체크박스를 직접 눌러야 한다
+            checkOnLabelClick: false,
             onLazyLoad: async (raw) => {
                 // 폴더 클릭 시 해당 code로 데이터 요청
                 return await getOrgData(raw.code);
@@ -119,8 +121,6 @@
         }, 500));
 
         // 4. 이벤트 바인딩 (검색, 초기화 등)
-        searchInput.addEventListener('input', debounce((e) => tree.search(e.target.value), 500));
-
         document.getElementById('btn-close').addEventListener('click', () => {
             searchInput.value = '';
             tree.search('');
@@ -130,9 +130,8 @@
             renderResult(tree.getSelectedFolders(), tree.getSelectedFiles());
         });
 
-        document.getElementById('btn-reset').addEventListener('click', () => {
-            location.reload(); // LazyLoad 환경에서는 페이지 리로드 혹은 setData가 가장 깔끔함
-        });
+        // clearChecks: 펼친 상태와 불러온 데이터는 두고 체크만 모두 푼다
+        document.getElementById('btn-reset').addEventListener('click', () => tree.clearChecks());
 
         function renderResult(folders, files) {
             const fText = folders.map(f => `[부서] ${f.name}`).join('\n');

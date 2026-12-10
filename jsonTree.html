@@ -30,6 +30,14 @@
         </button>
     </section>
 
+    <!-- openPath: '/' 로 구분한 경로를 펼치고 체크·스크롤 -->
+    <section class="input-group input-group-sm shadow-sm rounded-2 mb-1">
+        <input type="text" id="path-input" class="form-control" value="본사/기술운영본부/클라우드팀/이영희" aria-label="열 경로">
+        <button id="btn-open-path" class="btn btn-outline-primary">경로 열기</button>
+        <button id="btn-clear-focus" class="btn btn-outline-secondary">포커스 해제</button>
+    </section>
+    <div id="path-result" class="small text-muted mb-3"></div>
+
     <div class="card shadow-sm border-0">
         <div class="card-body p-2" style="height: 450px;">
             <div class="h-100 overflow-auto custom-scrollbar">
@@ -49,7 +57,9 @@
             <button id="btn-reset" class="btn btn-sm btn-outline-secondary">초기화</button>
         </div>
         <h6 class="small fw-bold border-bottom pb-2">선택된 정보</h6>
-        <div id="check-result" class="small text-muted mt-2" style="white-space: pre-wrap;">버튼을 눌러 선택값을 확인하세요.</div>
+        <ul id="check-result" class="list-unstyled small text-muted mt-2">
+            <li>버튼을 눌러 선택값을 확인하세요.</li>
+        </ul>
     </div>
 </main>
 
@@ -91,6 +101,7 @@
                 },
                 // 체크박스 활성화 및 이벤트
                 showCheckbox: true,
+                scrollBlock: 'center', // openPath 스크롤 위치 ('start' | 'center' | 'end' | 'nearest')
                 onCheckChange: (folders, files) => renderResult(folders, files)
             });
 
@@ -105,26 +116,51 @@
             if (tree) tree.search(e.target.value);
         }, 500));
 
-        // 4. 이벤트 바인딩 (검색, 초기화 등)
-        searchInput.addEventListener('input', debounce((e) => tree.search(e.target.value), 500));
-
+        // 4. 이벤트 바인딩 (검색, 경로 열기, 초기화 등)
         document.getElementById('btn-close').addEventListener('click', () => {
             searchInput.value = '';
             tree.search('');
         });
 
+        // openPath: 경로를 펼친 뒤 마지막 노드를 체크하고 스크롤, 찾았는지 여부를 돌려준다
+        const pathResult = document.getElementById('path-result');
+        document.getElementById('btn-open-path').addEventListener('click', async () => {
+            const path = document.getElementById('path-input').value;
+            const found = await tree.openPath(path, { check: true, scroll: true });
+            pathResult.textContent = found ? '경로를 찾아 선택했습니다.' : '경로를 찾지 못했습니다.';
+        });
+
+        // clearFocus: 강조만 지우고 체크·펼침 상태는 그대로 둔다
+        document.getElementById('btn-clear-focus').addEventListener('click', () => tree.clearFocus());
+
         document.getElementById('btn-get').addEventListener('click', () => {
             renderResult(tree.getSelectedFolders(), tree.getSelectedFiles());
         });
 
-        document.getElementById('btn-reset').addEventListener('click', () => {
-            location.reload(); // LazyLoad 환경에서는 페이지 리로드 혹은 setData가 가장 깔끔함
-        });
+        // clearChecks: 모든 체크를 풀고 onCheckChange 를 한 번 호출한다
+        document.getElementById('btn-reset').addEventListener('click', () => tree.clearChecks());
 
+        // 선택 목록의 ×: setCheckById 로 원본 ID(columns.id 결과)가 같은 노드를 모두 해제한다
         function renderResult(folders, files) {
-            const fText = folders.map(f => `[부서] ${f.name}`).join('\n');
-            const mText = files.map(m => `[사원] ${m.name} ${m.position_name}`).join('\n');
-            resultDisplay.textContent = (fText || mText) ? `${fText}\n${mText}` : '선택된 항목이 없습니다.';
+            const rows = [
+                ...folders.map(f => ({ id: f.code, text: `[부서] ${f.name}` })),
+                ...files.map(m => ({ id: m.id, text: `[사원] ${m.name} ${m.position_name}` })),
+            ];
+            if (rows.length === 0) {
+                resultDisplay.innerHTML = '<li>선택된 항목이 없습니다.</li>';
+                return;
+            }
+            resultDisplay.replaceChildren(...rows.map(row => {
+                const li = document.createElement('li');
+                li.className = 'd-flex align-items-center gap-1';
+                const btn = document.createElement('button');
+                btn.className = 'btn btn-sm btn-link text-danger p-0';
+                btn.innerHTML = '<i class="bi bi-x-lg"></i>';
+                btn.title = '선택 해제';
+                btn.addEventListener('click', () => tree.setCheckById(row.id, false));
+                li.append(btn, row.text);
+                return li;
+            }));
         }
     });
 

@@ -7,12 +7,13 @@
  * @module TreeMenu
  * @requires Bootstrap 5 (CSS + JS)
  * @requires Bootstrap Icons
- * @version 1.5.4
+ * @version 1.6.0
  *
  * @example
  * // 조직도 트리
  * const orgTree = TreeMenu('#send-org-tree-nav', {
  * data: orgData,
+ * scrollBlock: 'start',
  * columns: {
  * id:         (item) => item.code || item.id,
  * type:       (item) => item.code ? 'folder' : 'file',
@@ -63,10 +64,12 @@
  * @property {boolean} [cascadeCheck=true] 체크박스 선택 시 상하위 노드 연동(전파) 여부
  * @property {boolean} [expandOnClick=true] 폴더 영역 클릭 시 폴더 개폐(토글) 여부
  * @property {boolean} [allowFolderToggleOnLabelClick=true] 폴더 라벨(텍스트) 영역 클릭 시에도 개폐 동작 수행 여부
+ * @property {boolean} [checkOnLabelClick=true] 노드 라벨(텍스트) 영역 클릭 시에도 선택(체크) 토글 수행 여부 (false면 체크박스/라디오를 직접 클릭해야 선택됨)
  * @property {boolean} [lazyLoad=false] 하위 노드를 필요한 시점에 비동기로 동적 로딩할지 여부
  * @property {boolean} [lazyReload=false] 이미 로드된 폴더를 다시 열 때 데이터를 재생성/새로고침할지 여부
  * @property {boolean} [showEmptyMsg=true] 하위 데이터가 없는 경우 '비어있습니다' 메시지 출력 여부
  * @property {string|null} [emptyMessage=null] 커스텀 빈 데이터 메시지
+ * @property {'start'|'center'|'end'|'nearest'} [scrollBlock='center'] openPath 스크롤 시 대상 노드를 스크롤 영역의 어디에 맞출지
  * @property {function(Object):Promise<Object[]>} [onLazyLoad=async ()=>[]] 지연 로딩 수행 시 데이터를 호출할 비동기 핸들러 함수
  * @property {function(Object[], Object[]):void} [onCheckChange=()=>{}] 선택된 폴더/파일 배열이 변경될 때의 콜백 핸들러
  * @property {function(Object):void} [onClick=()=>{}] 노드 콘텐츠(라벨)를 최종 클릭(포커스)했을 때의 콜백 핸들러
@@ -79,12 +82,15 @@
  * @property {function(string):void} search 키워드를 기반으로 트리를 실시간 필터 검색 모드로 전환
  * @property {function(Object[]):void} setData 트리에 새로운 데이터 세트를 바인딩하고 재초기화
  * @property {function():void} destroy 컨테이너 내부를 비우고 상태 메모리를 완전 삭제
+ * @property {function():void} clearFocus 현재 포커스된 노드의 강조 효과를 해제
  * @property {function():Object[]} getSelectedFolders 체크 처리된 폴더들의 원본 데이터 배열 반환
  * @property {function():Object[]} getSelectedFiles 체크 처리된 파일들의 원본 데이터 배열 반환 (중복 제거 포함)
  * @property {function():Object[]} getSelectedAll 체크 처리된 모든 노드의 원본 데이터 배열 반환
  * @property {function(Object, boolean):void} setCheck 프로그램 방식으로 특정 노드의 체크 상태를 변경 및 전파
+ * @property {function(string|number, boolean):boolean} setCheckById 원본 ID가 일치하는 모든 노드의 체크 상태를 변경
+ * @property {function():void} clearChecks 모든 노드의 체크·중간 상태를 초기화
  * @property {function(Object):Promise<void>} toggleNode 특정 폴더 노드의 확장/축소 상태를 토글 전환
- * @property {function(string):Promise<void>} openPath '폴더 > 하위폴더 > 파일' 형태의 경로 텍스트 문자열을 추적하여 순차 확장 및 포커스
+ * @property {function(string, {check?: boolean, scroll?: boolean}=):Promise<boolean>} openPath 경로를 순차 확장하고 선택·스크롤한 뒤 발견 여부 반환
  * @property {function(number=):Promise<void>} expandAll 트리 내 모든 폴더 노드를 지정 깊이까지 일괄 확장 (LazyLoad 지원)
  * @property {function():void} collapseAll 트리 내 모든 폴더 노드를 일괄 축소
  */
@@ -150,10 +156,12 @@ const TreeMenu = (selector, options = {}) => {
         cascadeCheck:   true,
         expandOnClick:  true,
         allowFolderToggleOnLabelClick: true,
+        checkOnLabelClick: true,
         lazyLoad:       false,
         lazyReload:     false,
         showEmptyMsg:   true,
         emptyMessage:   null,
+        scrollBlock:    'center',
         onLazyLoad:     async () => [],
         onCheckChange:  () => {},
         onClick:        () => {},
@@ -259,14 +267,15 @@ const TreeMenu = (selector, options = {}) => {
                 nodes.get(parentId).childrenIds.push(uniqueId);
             }
 
-            const children = item[cols.children];
-            if (children && children.length > 0) {
-                _parseData(children, uniqueId, [...pathStack, node.name], checkSnapshot);
-            }
-
+            // 부서원(extraItems)을 하위 부서(children)보다 먼저 매핑해 트리에서 사람이 위에 오도록 한다
             const extras = item[cols.extraItems];
             if (extras && extras.length > 0) {
                 _parseExtraItems(extras, uniqueId, [...pathStack, node.name], checkSnapshot);
+            }
+
+            const children = item[cols.children];
+            if (children && children.length > 0) {
+                _parseData(children, uniqueId, [...pathStack, node.name], checkSnapshot);
             }
         });
     };
@@ -322,13 +331,14 @@ const TreeMenu = (selector, options = {}) => {
                 nodes.get(parentId).childrenIds.push(finalId);
             }
 
-            const children = item[cols.children];
-            if (children && children.length > 0) {
-                _parseData(children, finalId, [...pathStack, node.name], checkSnapshot);
-            }
+            // 부서원(extraItems)을 하위 부서(children)보다 먼저 매핑해 트리에서 사람이 위에 오도록 한다
             const extras = item[cols.extraItems];
             if (extras && extras.length > 0) {
                 _parseExtraItems(extras, finalId, [...pathStack, node.name], checkSnapshot);
+            }
+            const children = item[cols.children];
+            if (children && children.length > 0) {
+                _parseData(children, finalId, [...pathStack, node.name], checkSnapshot);
             }
         });
     };
@@ -501,12 +511,8 @@ const TreeMenu = (selector, options = {}) => {
 
                 const selectable = opt.selectorType !== 'none' && opt.selectorVisible(node.raw, node);
 
-                if (selectable) {
-                    if (opt.selectorType === 'radio') {
-                        setCheck(node, !node.isChecked);
-                    } else if (opt.selectorType === 'checkbox') {
-                        setCheck(node, !node.isChecked);
-                    }
+                if (selectable && opt.checkOnLabelClick) {
+                    setCheck(node, !node.isChecked);
                     if (opt.expandOnClick && opt.allowFolderToggleOnLabelClick && node.type === 'folder') {
                         await toggleNode(node);
                     }
@@ -667,6 +673,57 @@ const TreeMenu = (selector, options = {}) => {
         }
 
         opt.onCheckChange(getSelectedFolders(), getSelectedFiles());
+    };
+
+    /**
+     * 원본 데이터 ID가 일치하는 모든 노드의 체크 상태를 한 번에 변경합니다.
+     * 조직도에 같은 사용자가 여러 위치에 나타나는 경우에도 한 번의 호출로 모두 해제됩니다.
+     * @param {string|number} rawId `columns.id`로 추출되는 원본 ID
+     * @param {boolean} isChecked 체크 여부
+     * @returns {boolean} 일치하는 노드가 있었으면 `true`
+     */
+    const setCheckById = (rawId, isChecked) => {
+        const matchingNodes = Array.from(nodes.values()).filter(node => node.rawId === rawId);
+        if (matchingNodes.length === 0) return false;
+
+        if (opt.selectorType === 'radio') {
+            setRadio(matchingNodes[0], isChecked);
+            return true;
+        }
+
+        matchingNodes.forEach(node => {
+            node.isChecked = isChecked;
+            node.isIndeterminate = false;
+            if (opt.cascadeCheck) _cascadeDown(node, isChecked);
+        });
+        if (opt.cascadeCheck) {
+            matchingNodes.forEach(node => _cascadeUp(node.parentId));
+        }
+
+        if (isSearching) {
+            _renderSearchList(lastResults, lastTerm);
+        } else {
+            _render();
+        }
+        opt.onCheckChange(getSelectedFolders(), getSelectedFiles());
+        return true;
+    };
+
+    /**
+     * 모든 노드의 체크 및 중간 상태를 초기화하고 선택 변경 콜백을 한 번 호출합니다.
+     */
+    const clearChecks = () => {
+        nodes.forEach(node => {
+            node.isChecked = false;
+            node.isIndeterminate = false;
+        });
+
+        if (isSearching) {
+            _renderSearchList(lastResults, lastTerm);
+        } else {
+            _render();
+        }
+        opt.onCheckChange([], []);
     };
 
     /**
@@ -851,6 +908,21 @@ const TreeMenu = (selector, options = {}) => {
     };
 
     /**
+     * 현재 포커스된 노드의 강조 효과를 해제합니다.
+     * 체크박스·라디오 선택과 폴더 확장 상태는 변경하지 않습니다.
+     */
+    const clearFocus = () => {
+        if (focusedNodeId === null) return;
+
+        focusedNodeId = null;
+        if (isSearching) {
+            _renderSearchList(lastResults || [], lastTerm || '');
+        } else {
+            _render();
+        }
+    };
+
+    /**
      * 현재 선택된 모든 폴더 노드들의 순수 원본 데이터 오브젝트를 찾아 어레이 형태로 출력합니다.
      * @returns {Object[]}
      */
@@ -862,6 +934,7 @@ const TreeMenu = (selector, options = {}) => {
 
     /**
      * 현재 선택된 파일 노드들의 원본 데이터를 리턴합니다.
+     * `rawId` 가 같은 노드는 하나로 합치며, `rawId` 가 없는 노드는 중복 제거 대상에서 제외합니다.
      * @returns {Object[]}
      */
     const getSelectedFiles = () => {
@@ -869,6 +942,7 @@ const TreeMenu = (selector, options = {}) => {
         return Array.from(nodes.values())
             .filter(node => node.type === 'file' && node.isChecked)
             .filter(node => {
+                if (node.rawId == null) return true;   // id 컬럼이 없는 노드는 서로 다른 노드로 취급한다
                 if (seen.has(node.rawId)) return false;
                 seen.add(node.rawId);
                 return true;
@@ -887,32 +961,98 @@ const TreeMenu = (selector, options = {}) => {
     };
 
     /**
-     * 외부 문자열 경로 인자값을 전달받아 역추적 방식으로 타겟 노드 계층을 순차 확장 후 포커싱 효과를 부여합니다.
-     * @param {string} pathStr '루트폴더/서브폴더/파일명' 형식의 경로 맵 텍스트
+     * 대상 엘리먼트를 실제로 스크롤하는 가장 가까운 조상 컨테이너를 찾습니다.
+     * @param {HTMLElement} el 탐색 기준 엘리먼트
+     * @returns {HTMLElement|null} 스크롤 가능한 조상. 없으면 null
+     * @private
      */
-    const openPath = async (pathStr) => {
-        if (!pathStr) return;
+    const _findScrollParent = (el) => {
+        let node = el?.parentElement;
+        while (node && node !== document.body) {
+            const overflowY = getComputedStyle(node).overflowY;
+            if ((overflowY === 'auto' || overflowY === 'scroll') && node.scrollHeight > node.clientHeight) return node;
+            node = node.parentElement;
+        }
+        return null;
+    };
 
-        const pathParts = pathStr.split('/').map(s => s.trim());
+    /**
+     * 최종 렌더링된 노드를 가장 가까운 스크롤 영역에서 scrollBlock 위치에 표시합니다.
+     * 'start' 는 상위 컨테이너까지 끌려 올라가지 않도록 스크롤 영역의 scrollTop 을 직접 조정합니다.
+     * @param {string} nodeId 내부 노드 식별자
+     * @private
+     */
+    const _scrollNodeIntoView = (nodeId) => {
+        if (!container) return;
+
+        const targetEl = Array.from(container.querySelectorAll('[data-id]'))
+            .find(el => el.dataset.id === nodeId);
+        if (!targetEl || typeof targetEl.scrollIntoView !== 'function') return;
+
+        // 'start' 는 트리 자신의 스크롤 영역만 움직인다.
+        // scrollIntoView({block:'start'}) 는 모달처럼 스크롤 가능한 상위 컨테이너까지 끌어올려 헤더를 밀어낸다.
+        if (opt.scrollBlock === 'start') {
+            const scroller = _findScrollParent(targetEl);
+            if (scroller) {
+                const padTop = parseFloat(getComputedStyle(scroller).paddingTop) || 0;
+                scroller.scrollTop += targetEl.getBoundingClientRect().top
+                                    - scroller.getBoundingClientRect().top - padTop;
+                return;
+            }
+        }
+
+        targetEl.scrollIntoView({
+            behavior: 'auto',
+            block: opt.scrollBlock,
+            inline: 'nearest',
+        });
+    };
+
+    /**
+     * 외부 문자열 경로를 역추적하여 타겟 계층을 순차 확장하고 포커싱합니다.
+     * 옵션으로 최종 노드를 체크하고 렌더링 후 scrollBlock 위치로 스크롤할 수 있습니다.
+     * @param {string} pathStr '루트폴더/서브폴더/파일명' 형식의 경로 맵 텍스트
+     * @param {{check?: boolean, scroll?: boolean}} [options={}] 최종 노드 체크·스크롤 옵션
+     * @returns {Promise<boolean>} 전체 경로를 찾았으면 `true`
+     */
+    const openPath = async (pathStr, options = {}) => {
+        if (!pathStr) return false;
+
+        const { check = false, scroll = false } = options;
+        const pathParts = pathStr.split('/').map(s => s.trim()).filter(Boolean);
+        if (pathParts.length === 0) return false;
+
         let currentParentId = null;
+        let finalNode = null;
 
         for (let i = 0; i < pathParts.length; i++) {
             const partName = pathParts[i];
             const targetNode = Array.from(nodes.values()).find(n => n.name === partName && n.parentId === currentParentId);
 
-            if (!targetNode) break;
+            if (!targetNode) return false;
 
             if (targetNode.type === 'folder' && !targetNode.isExpanded) {
                 await toggleNode(targetNode);
             }
 
             if (i === pathParts.length - 1) {
-                focusedNodeId = targetNode.id;
+                finalNode = targetNode;
             } else {
                 currentParentId = targetNode.id;
             }
         }
-        _render();
+
+        if (!finalNode) return false;
+
+        focusedNodeId = finalNode.id;
+        if (check) {
+            setCheck(finalNode, true);
+        } else {
+            _render();
+        }
+
+        if (scroll) _scrollNodeIntoView(finalNode.id);
+        return true;
     };
 
     /**
@@ -973,12 +1113,15 @@ const TreeMenu = (selector, options = {}) => {
         search,             // 검색
         setData,            // 새 데이터 세팅
         destroy,            // 완전 초기화
+        clearFocus,         // 포커스 효과 해제
 
         getSelectedFolders, // 선택된 폴더 리스트
         getSelectedFiles,   // 선택된 파일 리스트
         getSelectedAll,     // 선택된 전체 리스트
 
         setCheck,           // 체크 상태 전파
+        setCheckById,       // 원본 ID 기준 체크 상태 변경
+        clearChecks,        // 체크 상태 전체 초기화
         toggleNode,         // 토글 관리
         openPath,           // 해당 경로로 open
         expandAll,          // 모두 펼치기

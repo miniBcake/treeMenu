@@ -33,3 +33,24 @@ TreeMenu는 부트스트랩(Bootstrap 5) 스타일을 기반으로 한 가볍고
 * `index.html`: 프로젝트의 메인 데모 및 사용 예시.
 * `jsonTree.html`: JSON 데이터를 활용한 트리 예제.
 * `lazyLoading.html`: 지연 로딩 구현 예제.
+
+  
+### 변경 내역 (Changelog)
+
+#### v1.6.0
+**새 기능**
+- `checkOnLabelClick` 옵션 (기본 `true`): `false`면 라벨을 눌러도 선택되지 않고, 체크박스·라디오를 직접 눌러야 선택됩니다.
+- `scrollBlock` 옵션 (기본 `'center'`): `openPath`로 스크롤할 때 노드를 맞출 위치 (`'start' | 'center' | 'end' | 'nearest'`). `'start'`는 트리 자신의 스크롤 영역만 움직여 모달 같은 상위 컨테이너가 함께 밀리지 않습니다.
+- `setCheckById(rawId, isChecked)`: 원본 ID가 같은 노드를 한꺼번에 체크·해제합니다. 같은 사람이 여러 부서에 있어도 한 번에 처리됩니다.
+- `clearChecks()`: 모든 체크·중간 상태를 풀고 `onCheckChange`를 한 번 호출합니다.
+- `clearFocus()`: 포커스 강조만 지웁니다 (체크·펼침 상태는 유지).
+- `openPath(path, { check, scroll })`: 마지막 노드를 체크하거나 스크롤하는 옵션이 생겼습니다.
+
+**동작 변경**
+- `openPath`가 `Promise<boolean>`을 돌려줍니다 (전체 경로를 찾으면 `true`). 중간에 못 찾으면 바로 `false`를 돌려주고 포커스를 옮기지 않습니다. 빈 경로 조각(`a//b`, 앞뒤 `/`)은 무시합니다.
+- `extraItems`(예: 부서원)가 `children`(하위 부서)보다 먼저 표시됩니다.
+- `getSelectedFiles()`의 중복 제거에서 ID가 없는 노드는 서로 다른 노드로 취급합니다 (전에는 하나로 합쳐질 수 있었습니다).
+
+**기타**
+- `treeMenu.min.js`를 최신 소스로 다시 만들었습니다.
+- 예제: 경로 열기, ID로 선택 해제, 포커스 해제, 체크 초기화, `checkOnLabelClick: false` 사용 예를 넣었습니다.
